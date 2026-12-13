@@ -9,6 +9,7 @@ namespace CollabSpace.Dao
 {
     public class EditOperationDao : IEditOperationDao
     {
+        //unordered collection that allows multiple threads to add and retrieve items safely.
         private static readonly ConcurrentBag<EditOperation> _inMemoryStore = new();
         private static long _nextId = 1;
 
@@ -69,7 +70,7 @@ namespace CollabSpace.Dao
             try
             {
                 var totalInserted = 0;
-                var chunks = opList.Chunk(50);
+                var chunks = opList.Chunk(50); // Split the operations into chunks of 50 for batch insertion
 
                 foreach (var chunk in chunks)
                 {

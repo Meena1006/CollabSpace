@@ -8,12 +8,12 @@ namespace CollabSpace.Entity
         private long _operationId;
         private int _documentId;
         private int _sessionId;
-        private string _opType = string.Empty;
-        private int _positionIndex;
+        private string _opType = string.Empty; //	Insert or Delete
+        private int _positionIndex;  //Position where the edit occurs
         private string _content = string.Empty;
         private DateTime _appliedAt;
-        private long _baseRevision;
-        private long _revision;
+        private long _baseRevision; //Document revision on which the edit was based
+        private long _revision; //Revision associated with the applied edit
 
         public long OperationID
         {
@@ -122,12 +122,13 @@ namespace CollabSpace.Entity
 
         /// <summary>
         /// Polymorphic mutation application: mutates text in-memory.
+        /// For InsertOperation, it inserts text. For DeleteOperation, it removes text.
         /// </summary>
         public abstract string ApplyTo(string currentText);
 
         /// <summary>
         /// Operational Transformation (OT): Transforms this operation against another concurrent operation.
-        /// Returns a new transformed operation to preserve convergence.
+        /// implement concurrent edit transformation.
         /// </summary>
         public abstract EditOperation TransformAgainst(EditOperation concurrentOp);
 

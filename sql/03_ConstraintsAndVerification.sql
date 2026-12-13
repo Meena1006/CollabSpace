@@ -1,11 +1,4 @@
--- ============================================================================
--- SCRIPT 03: SCHEMA VERIFICATION AND CONSTRAINT VALIDATION
--- System: CollabSpace - Real-Time Collaborative Document Editing Platform
--- Database: collab_space_db
--- Description: Verifies table counts, foreign keys, indexes, and validates all
---              integrity constraints (PK, UNIQUE, FK, CHECK, DEFAULT) with 
---              structured TRY...CATCH blocks demonstrating expected errors.
--- ============================================================================
+
 
 USE [collab_space_db];
 GO
@@ -40,9 +33,6 @@ SELECT 'EditOperations (Highest Volume)', COUNT(*),
 FROM dbo.EditOperations;
 GO
 
-PRINT '============================================================================';
-PRINT 'PART 2: REFERENTIAL INTEGRITY AND FOREIGN KEY VALIDATION';
-PRINT '============================================================================';
 
 -- Check for orphaned documents
 SELECT COUNT(*) AS OrphanedDocuments 

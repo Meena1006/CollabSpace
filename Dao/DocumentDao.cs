@@ -130,6 +130,102 @@ namespace CollabSpace.Dao
             return docs;
         }
 
+        
+
+        public bool UpdateDocument(Document document)
+        {
+            ArgumentNullException.ThrowIfNull(document);
+
+            if (!DBConnection.IsDatabaseOnline())
+            {
+                _inMemoryStore[document.DocumentID] = document;
+                return true;
+            }
+
+            using var conn = DBConnection.CreateNewConnection();
+            conn.Open();
+
+            const string sql = "UPDATE dbo.Documents SET Title = @Title, IsCollaborative = @IsCollaborative WHERE DocumentID = @DocumentID;";
+            using var cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = document.DocumentID;
+            cmd.Parameters.Add("@Title", SqlDbType.NVarChar, 150).Value = document.Title;
+            cmd.Parameters.Add("@IsCollaborative", SqlDbType.Bit).Value = document.IsCollaborative;
+
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
+        public bool UpdateDocumentContent(int documentId, string content)
+        {
+            if (!DBConnection.IsDatabaseOnline())
+            {
+                if (!_inMemoryStore.TryGetValue(documentId, out var document))
+                    return false;
+                document.Content = content;
+                document.Revision++;
+                return true;
+            }
+
+            using var conn = DBConnection.CreateNewConnection();
+            conn.Open();
+            const string sql = "UPDATE dbo.Documents SET Content = @Content, Revision = Revision + 1 WHERE DocumentID = @DocumentID;";
+            using var cmd = new SqlCommand(sql, conn);
+            cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = documentId;
+            cmd.Parameters.Add("@Content", SqlDbType.NVarChar, -1).Value = content ?? string.Empty;
+            return cmd.ExecuteNonQuery() > 0;
+        }
+
+        public bool DeleteDocument(int documentId)
+        {
+            if (!DBConnection.IsDatabaseOnline())
+            {
+                return _inMemoryStore.TryRemove(documentId, out _);
+            }
+
+            using var conn = DBConnection.CreateNewConnection();
+            conn.Open();
+            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
+            try
+            {
+                DeleteDocumentRows(conn, tx, "dbo.EditOperations", documentId);
+                DeleteDocumentRows(conn, tx, "dbo.DocumentSectionLocks", documentId);
+                DeleteDocumentRows(conn, tx, "dbo.Sessions", documentId);
+
+                const string sql = "DELETE FROM dbo.Documents WHERE DocumentID = @DocumentID;";
+                using var cmd = new SqlCommand(sql, conn, tx);
+                cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = documentId;
+                var deleted = cmd.ExecuteNonQuery() > 0;
+                tx.Commit();
+                return deleted;
+            }
+            catch
+            {
+                tx.Rollback();
+                throw;
+            }
+        }
+
+        private static void DeleteDocumentRows(SqlConnection conn, SqlTransaction tx, string tableName, int documentId)
+        {
+            using var cmd = new SqlCommand($"DELETE FROM {tableName} WHERE DocumentID = @DocumentID;", conn, tx);
+            cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = documentId;
+            cmd.ExecuteNonQuery();
+        }
+
+        private static Document ReadDocument(SqlDataReader reader)
+        {
+            return new Document(
+                reader.GetInt32(0),
+                reader.GetString(1),
+                reader.GetInt32(2),
+                reader.GetDateTime(3),
+                reader.GetBoolean(4))
+            {
+                Content = reader.GetString(5),
+                Revision = reader.GetInt64(6)
+            };
+        }
+
+
         public EditOperation ApplyCollaborativeOperation(EditOperation operation)
         {
             ArgumentNullException.ThrowIfNull(operation);
@@ -232,99 +328,6 @@ namespace CollabSpace.Dao
                 tx.Rollback();
                 throw;
             }
-        }
-
-        public bool UpdateDocument(Document document)
-        {
-            ArgumentNullException.ThrowIfNull(document);
-
-            if (!DBConnection.IsDatabaseOnline())
-            {
-                _inMemoryStore[document.DocumentID] = document;
-                return true;
-            }
-
-            using var conn = DBConnection.CreateNewConnection();
-            conn.Open();
-
-            const string sql = "UPDATE dbo.Documents SET Title = @Title, IsCollaborative = @IsCollaborative WHERE DocumentID = @DocumentID;";
-            using var cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = document.DocumentID;
-            cmd.Parameters.Add("@Title", SqlDbType.NVarChar, 150).Value = document.Title;
-            cmd.Parameters.Add("@IsCollaborative", SqlDbType.Bit).Value = document.IsCollaborative;
-
-            return cmd.ExecuteNonQuery() > 0;
-        }
-
-        public bool UpdateDocumentContent(int documentId, string content)
-        {
-            if (!DBConnection.IsDatabaseOnline())
-            {
-                if (!_inMemoryStore.TryGetValue(documentId, out var document))
-                    return false;
-                document.Content = content;
-                document.Revision++;
-                return true;
-            }
-
-            using var conn = DBConnection.CreateNewConnection();
-            conn.Open();
-            const string sql = "UPDATE dbo.Documents SET Content = @Content, Revision = Revision + 1 WHERE DocumentID = @DocumentID;";
-            using var cmd = new SqlCommand(sql, conn);
-            cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = documentId;
-            cmd.Parameters.Add("@Content", SqlDbType.NVarChar, -1).Value = content ?? string.Empty;
-            return cmd.ExecuteNonQuery() > 0;
-        }
-
-        public bool DeleteDocument(int documentId)
-        {
-            if (!DBConnection.IsDatabaseOnline())
-            {
-                return _inMemoryStore.TryRemove(documentId, out _);
-            }
-
-            using var conn = DBConnection.CreateNewConnection();
-            conn.Open();
-            using var tx = conn.BeginTransaction(IsolationLevel.Serializable);
-            try
-            {
-                DeleteDocumentRows(conn, tx, "dbo.EditOperations", documentId);
-                DeleteDocumentRows(conn, tx, "dbo.DocumentSectionLocks", documentId);
-                DeleteDocumentRows(conn, tx, "dbo.Sessions", documentId);
-
-                const string sql = "DELETE FROM dbo.Documents WHERE DocumentID = @DocumentID;";
-                using var cmd = new SqlCommand(sql, conn, tx);
-                cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = documentId;
-                var deleted = cmd.ExecuteNonQuery() > 0;
-                tx.Commit();
-                return deleted;
-            }
-            catch
-            {
-                tx.Rollback();
-                throw;
-            }
-        }
-
-        private static void DeleteDocumentRows(SqlConnection conn, SqlTransaction tx, string tableName, int documentId)
-        {
-            using var cmd = new SqlCommand($"DELETE FROM {tableName} WHERE DocumentID = @DocumentID;", conn, tx);
-            cmd.Parameters.Add("@DocumentID", SqlDbType.Int).Value = documentId;
-            cmd.ExecuteNonQuery();
-        }
-
-        private static Document ReadDocument(SqlDataReader reader)
-        {
-            return new Document(
-                reader.GetInt32(0),
-                reader.GetString(1),
-                reader.GetInt32(2),
-                reader.GetDateTime(3),
-                reader.GetBoolean(4))
-            {
-                Content = reader.GetString(5),
-                Revision = reader.GetInt64(6)
-            };
         }
     }
 }

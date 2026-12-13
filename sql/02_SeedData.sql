@@ -1,9 +1,3 @@
--- ============================================================================
--- SCRIPT 02: SEED DATA FOR COLLABSPACE
--- System: CollabSpace - Real-Time Collaborative Document Editing Platform
--- Database: collab_space_db
--- Description: Populates at least 10 sample rows per table and 200+ EditOperations
--- ============================================================================
 
 USE [collab_space_db];
 GO

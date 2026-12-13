@@ -10,7 +10,7 @@ namespace CollabSpace.Service
     public interface ICollabSpaceService
     {
         // -------------------------------------------------------------
-        // The 8 Core Required Methods (Sprint 3 / Section 4.2)
+        // The 8 Core Required Methods 
         // -------------------------------------------------------------
 
         /// <summary>
@@ -62,7 +62,7 @@ namespace CollabSpace.Service
         string GetEditorName(int sessionId);
 
         // -------------------------------------------------------------
-        // In-Memory Analytics (Section 4.3)
+        // In-Memory Analytics 
         // -------------------------------------------------------------
         List<Session> GetSessionsByStatus(IEnumerable<Session> sessions, string status);
         Dictionary<string, int> GetOperationCountByType(IEnumerable<EditOperation> ops);

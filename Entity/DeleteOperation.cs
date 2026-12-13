@@ -30,11 +30,12 @@ namespace CollabSpace.Entity
             if (string.IsNullOrEmpty(currentText) || PositionIndex >= currentText.Length)
                 return currentText ?? string.Empty;
 
+            // Clamp the position to valid range and determine the length to delete
             var pos = Math.Clamp(PositionIndex, 0, currentText.Length);
-            var len = Math.Min(Content.Length, currentText.Length - pos);
+            var len = Math.Min(Content.Length, currentText.Length - pos); //Calculate how many characters can be safely deleted.
             if (len <= 0) return currentText;
 
-            return currentText.Remove(pos, len);
+            return currentText.Remove(pos, len); //Remove the characters.
         }
 
         public override EditOperation TransformAgainst(EditOperation concurrentOp)
@@ -44,6 +45,8 @@ namespace CollabSpace.Entity
             var newPos = PositionIndex;
             var newContent = Content;
 
+            //If another user inserts text before or at our deletion starting point, 
+            //our deletion position must be shifted right.
             if (concurrentOp is InsertOperation otherInsert)
             {
                 if (PositionIndex >= otherInsert.PositionIndex)
@@ -57,6 +60,7 @@ namespace CollabSpace.Entity
                 var delLen = otherDelete.Content.Length;
                 var delEnd = delStart + delLen;
 
+                //Concurrent deletion occurs entirely before our deletion
                 if (PositionIndex >= delEnd)
                 {
                     newPos -= delLen;

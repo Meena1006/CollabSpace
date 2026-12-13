@@ -101,6 +101,10 @@ namespace CollabSpace.Entity
         {
         }
 
+
+        //A heartbeat is a periodic signal or activity update used to indicate that a session or 
+        // connection is still active.
+
         public void Heartbeat(DateTime seenAt)
         {
             if (Status == "Closed" || Status == "Expired")
