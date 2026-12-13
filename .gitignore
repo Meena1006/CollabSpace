@@ -1,0 +1,10 @@
+.dotnet/
+.appdata/
+.localappdata/
+.nuget/
+bin/
+obj/
+TestResults/
+*.user
+*.suo
+.vs/
