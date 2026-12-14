@@ -15,6 +15,8 @@ namespace CollabSpace.Main
     /// </summary>
     public class TerminalEditor
     {
+        private static readonly TimeSpan InactivityTimeout = TimeSpan.FromSeconds(10);
+
         private readonly ICollabSpaceService _service;
         private readonly IDocumentSnapshotDao _snapshotDao;
 
@@ -28,7 +30,10 @@ namespace CollabSpace.Main
         private int _scrollOffset = 0;
         private string _statusMessage = "Ready";
         private DateTime _lastStatusTime = DateTime.UtcNow;
+        private DateTime _lastUserActivityAt = DateTime.UtcNow;
         private bool _isRunning = true;
+        private bool _sessionExpired;
+        private bool _sessionClosed;
         private readonly object _renderLock = new();
         private readonly object _pendingOperationsLock = new();
         private readonly SortedDictionary<long, EditOperation> _pendingOperations = new();
@@ -81,6 +86,7 @@ namespace CollabSpace.Main
                 _cursorIndex = _content.Length;
             }
             DiscardPendingTerminalInput();
+            _lastUserActivityAt = DateTime.UtcNow;
 
             RenderScreen();
 
@@ -88,6 +94,12 @@ namespace CollabSpace.Main
             var documentWasDeleted = false;
             while (_isRunning)
             {
+                if (!_sessionExpired && DateTime.UtcNow - _lastUserActivityAt >= InactivityTimeout)
+                {
+                    ExpireSession();
+                    RenderScreen();
+                }
+
                 var shouldPoll = (DateTime.UtcNow - _lastOperationPollAt).TotalMilliseconds >= 100;
                 if (shouldPoll)
                 {
@@ -120,14 +132,17 @@ namespace CollabSpace.Main
                 if (Console.KeyAvailable)
                 {
                     var keyInfo = Console.ReadKey(intercept: true);
+                    if (!_sessionExpired)
+                    {
+                        _lastUserActivityAt = DateTime.UtcNow;
+                        _service.Heartbeat(_session.SessionID);
+                    }
                     HandleKeyPress(keyInfo);
                     ApplyPendingOperations();
                     RenderScreen();
                 }
                 else
                 {
-                    // Send periodic heartbeat to keep session active
-                    _service.Heartbeat(_session.SessionID);
                     await Task.Delay(25);
                 }
             }
@@ -136,7 +151,7 @@ namespace CollabSpace.Main
             _service.Unsubscribe(_documentId, _session.SessionID);
 
             // Auto-save snapshot on exit
-            if (!documentWasDeleted)
+            if (!documentWasDeleted && !_sessionExpired)
             {
                 try
                 {
@@ -148,7 +163,8 @@ namespace CollabSpace.Main
                     documentWasDeleted = true;
                 }
             }
-            _service.CloseSession(_session.SessionID);
+            if (!_sessionClosed)
+                _service.CloseSession(_session.SessionID);
 
             try
             {
@@ -164,6 +180,14 @@ namespace CollabSpace.Main
                 return;
             }
 
+            if (_sessionExpired)
+            {
+                Console.ForegroundColor = ConsoleColor.Yellow;
+                Console.WriteLine($"\n[Session Expired] Editing session for '{_documentTitle}' expired. Returning to the main menu.\n");
+                Console.ResetColor();
+                return;
+            }
+
             Console.ForegroundColor = ConsoleColor.Green;
             Console.WriteLine($"\n[Auto-Saved] Document '{_documentTitle}' saved successfully. Version updated.\n");
             Console.ResetColor();
@@ -173,6 +197,19 @@ namespace CollabSpace.Main
         {
             lock (_renderLock)
             {
+                if (_sessionExpired)
+                {
+                    if (key.Key == ConsoleKey.Enter)
+                    {
+                        _isRunning = false;
+                    }
+                    else
+                    {
+                        SetStatus("Session expired. Press ENTER to return to the menu.");
+                    }
+                    return;
+                }
+
                 switch (key.Key)
                 {
                     case ConsoleKey.Escape:
@@ -263,6 +300,20 @@ namespace CollabSpace.Main
                 _isRunning = false;
                 SetStatus("Document was deleted by another user.");
             }
+            catch (SessionExpiredException)
+            {
+                _sessionExpired = true;
+                _sessionClosed = true;
+                SetStatus("Session expired. Press ENTER to return to the menu.");
+            }
+        }
+
+        private void ExpireSession()
+        {
+            _sessionExpired = true;
+            _sessionClosed = true;
+            SetStatus("Session expired. Press ENTER to return to the menu.");
+            _service.CloseSession(_session.SessionID);
         }
 
         private void OnRemoteOperationReceived(EditOperation remoteOp)
@@ -564,8 +615,8 @@ namespace CollabSpace.Main
                     // 7. Footer Line 2: Status Bar
                     Console.ForegroundColor = ConsoleColor.White;
                     Console.Write("  Status: ");
-                    Console.ForegroundColor = ConsoleColor.Green;
-                    Console.Write("Connected ● ");
+                    Console.ForegroundColor = _sessionExpired ? ConsoleColor.Red : ConsoleColor.Green;
+                    Console.Write(_sessionExpired ? "Session Expired " : "Connected ● ");
                     Console.ForegroundColor = ConsoleColor.White;
                     Console.Write($"| Ln {curLine + 1}, Col {curCol + 1} | Chars: {_content.Length} | ");
                     Console.ForegroundColor = ConsoleColor.Cyan;
@@ -573,7 +624,7 @@ namespace CollabSpace.Main
                     Console.WriteLine(new string(' ', Math.Max(0, windowWidth - 65)));
 
                     // 8. Footer Line 3: Notification Banner
-                    if ((DateTime.UtcNow - _lastStatusTime).TotalSeconds < 5)
+                    if (_sessionExpired || (DateTime.UtcNow - _lastStatusTime).TotalSeconds < 5)
                     {
                         Console.ForegroundColor = ConsoleColor.Yellow;
                         var notification = $"  >> {_statusMessage}";

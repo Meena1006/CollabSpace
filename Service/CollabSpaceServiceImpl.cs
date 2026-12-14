@@ -15,6 +15,8 @@ namespace CollabSpace.Service
     /// </summary>
     public class CollabSpaceServiceImpl : ICollabSpaceService
     {
+        private static readonly TimeSpan SessionInactivityTimeout = TimeSpan.FromSeconds(10);
+
         // Class-level static connection per requirement (Section 4.5)
         protected static SqlConnection? connection;
 
@@ -149,6 +151,13 @@ namespace CollabSpace.Service
             if (session != null && (session.Status == "Expired" || session.Status == "Closed"))
             {
                 throw new SessionExpiredException(sessionId, $"Cannot submit operation to expired or closed session {sessionId}.", null!);
+            }
+            if (session != null && session.IsStale(DateTime.UtcNow, SessionInactivityTimeout))
+            {
+                session.Status = "Expired";
+                _sessionDao.UpdateSession(session);
+                _presenceManager.RemoveSession(sessionId);
+                throw new SessionExpiredException(sessionId, $"Editing session {sessionId} expired after 10 seconds of inactivity.", null!);
             }
             if (session == null && _documentDao.SupportsCrossProcessCollaboration)
                 throw new SessionExpiredException(sessionId, $"Session {sessionId} does not exist.", null!);

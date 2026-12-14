@@ -9,7 +9,7 @@ using Moq;
 using NUnit.Framework;
 
 namespace CollabSpace.Tests;
-
+//dotnet test Tests/CollabSpace.Tests.csproj
 public class AcceptanceTests
 {
     private static CollabSpaceServiceImpl CreateService(
@@ -124,6 +124,30 @@ public class AcceptanceTests
 
         Assert.That(exception!.SessionID, Is.EqualTo(sessionId));
         TestContext.Progress.WriteLine("TC04 passed");
+    }
+
+    [Test]
+    public void TC04b_Exceptions_SubmittingAfterTenSecondsOfInactivityExpiresSessionWithoutWriting()
+    {
+        const int sessionId = 51;
+        var session = new Session(
+            sessionId,
+            1,
+            10,
+            DateTime.UtcNow.AddMinutes(-1),
+            DateTime.UtcNow.AddSeconds(-11),
+            "Active");
+        var sessionDao = new Mock<ISessionDao>();
+        var editOperationDao = new Mock<IEditOperationDao>();
+        sessionDao.Setup(dao => dao.GetSessionById(sessionId)).Returns(session);
+        var service = CreateService(sessionDao: sessionDao, editOperationDao: editOperationDao);
+
+        Assert.Throws<SessionExpiredException>(() =>
+            service.SubmitOperation(sessionId, new InsertOperation(1, sessionId, 0, "late edit")));
+
+        Assert.That(session.Status, Is.EqualTo("Expired"));
+        sessionDao.Verify(dao => dao.UpdateSession(session), Times.Once());
+        editOperationDao.Verify(dao => dao.AddOperation(It.IsAny<EditOperation>()), Times.Never());
     }
 
     [TestCase(404)]
